@@ -1,0 +1,2 @@
+sku,name,brand,genericComposition,strength,dosageForm,category,scheduleType,hsnCode,packLabel,unitsPerPack,baseUnitName,mrpPerPack,defaultPtrPerPack,gstPercent,barcode
+MED-SAMPLE-10,Azithral 500,Alembic,Azithromycin,500mg,Tablet,Antibiotic,H,3004,5 Tablets / Strip,5,Tablet,132.5,92,5,8901234567890

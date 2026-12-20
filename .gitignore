@@ -1,0 +1,6 @@
+node_modules/
+.next/
+.env
+.env*.local
+*.log
+query_engine-windows.dll.node.tmp*

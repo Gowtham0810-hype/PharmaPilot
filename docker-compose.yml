@@ -1,0 +1,21 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: pharmapilot-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: pharmapilot
+      POSTGRES_PASSWORD: pharmapilot_dev_password
+      POSTGRES_DB: pharmapilot
+    ports:
+      - "5432:5432"
+    volumes:
+      - pharmapilot_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U pharmapilot -d pharmapilot"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  pharmapilot_pgdata:

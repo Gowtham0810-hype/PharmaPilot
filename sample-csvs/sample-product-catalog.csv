@@ -1,0 +1,4 @@
+sku,name,brand,genericComposition,strength,dosageForm,category,scheduleType,hsnCode,packLabel,unitsPerPack,baseUnitName,mrpPerPack,defaultPtrPerPack,gstPercent,barcode
+MED-MONTAIR,Montair LC Tablet,Cipla,Montelukast + Levocetirizine,10mg + 5mg,Tablet,Respiratory,H,3004,15 Tablets / Strip,15,Tablet,330.00,235.00,5,8901148201011
+MED-SHELCAL,Shelcal 500 Tablet,Torrent,Calcium + Vitamin D3,500mg + 250IU,Tablet,Supplement,OTC,3004,15 Tablets / Strip,15,Tablet,144.30,102.00,5,8901234202022
+MED-TELMA40,Telma 40 Tablet,Glenmark,Telmisartan,40mg,Tablet,Cardiac,H,3004,15 Tablets / Strip,15,Tablet,196.00,140.00,5,8904091203033
