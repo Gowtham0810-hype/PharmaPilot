@@ -3,6 +3,7 @@ import { z } from 'zod';
 import bcrypt from 'bcryptjs';
 import { prisma } from '@/lib/prisma';
 import { SESSION_COOKIE_NAME, signSessionToken } from '@/lib/auth';
+import { logDbMutation } from '@/lib/audit-log';
 
 export const dynamic = 'force-dynamic';
 
@@ -44,6 +45,14 @@ export async function POST(req: NextRequest) {
     };
 
     const token = await signSessionToken(sessionPayload);
+    logDbMutation({
+      action: 'USER_LOGIN',
+      actor: user.email,
+      role: user.role,
+      store: user.store?.code ?? 'ALL',
+      table: 'users',
+      recordId: user.id,
+    });
     const res = NextResponse.json({ user: sessionPayload });
     res.cookies.set(SESSION_COOKIE_NAME, token, {
       httpOnly: true,

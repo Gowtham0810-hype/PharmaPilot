@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { prisma } from '@/lib/prisma';
 import { requireRoles, requireSession } from '@/lib/auth';
 import { allocateFefoBatches } from '@/lib/pharmacy-math';
+import { logDbMutation } from '@/lib/audit-log';
 
 export const dynamic = 'force-dynamic';
 
@@ -540,6 +541,20 @@ export async function PATCH(
           items: { include: { product: true, batch: true } },
         },
       });
+    });
+
+    logDbMutation({
+      action: `TRANSFER_${data.action}`,
+      actor: auth.user.email,
+      role: auth.user.role,
+      store: `${updated.fromStore.code}->${updated.toStore.code}`,
+      table: 'stock_transfers',
+      recordId: updated.id,
+      details: {
+        trfNo: updated.transferNumber,
+        status: updated.status,
+        items: updated.items.length,
+      },
     });
 
     return NextResponse.json({ transfer: updated });

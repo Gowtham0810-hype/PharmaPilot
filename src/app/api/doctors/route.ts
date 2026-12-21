@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { prisma } from '@/lib/prisma';
 import { requireSession, resolveStoreScope } from '@/lib/auth';
 import { rejectWarehouseStore } from '@/lib/store-guards';
+import { logDbMutation } from '@/lib/audit-log';
 
 export const dynamic = 'force-dynamic';
 
@@ -87,6 +88,15 @@ export async function POST(req: NextRequest) {
           ...(cleanPhone ? { phone: cleanPhone } : {}),
         },
       });
+      logDbMutation({
+        action: 'DOCTOR_UPDATED',
+        actor: auth.user.email,
+        role: auth.user.role,
+        store: auth.user.storeCode ?? scope.storeId,
+        table: 'doctors',
+        recordId: updated.id,
+        details: { name: updated.name },
+      });
       return NextResponse.json({ doctor: updated }, { status: 200 });
     }
 
@@ -97,6 +107,16 @@ export async function POST(req: NextRequest) {
         regNo: cleanReg,
         phone: cleanPhone,
       },
+    });
+
+    logDbMutation({
+      action: 'DOCTOR_CREATED',
+      actor: auth.user.email,
+      role: auth.user.role,
+      store: auth.user.storeCode ?? scope.storeId,
+      table: 'doctors',
+      recordId: doctor.id,
+      details: { name: doctor.name },
     });
 
     return NextResponse.json({ doctor }, { status: 201 });

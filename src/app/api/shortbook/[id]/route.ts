@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { prisma } from '@/lib/prisma';
 import { requireSession } from '@/lib/auth';
+import { logDbMutation } from '@/lib/audit-log';
 import { rejectWarehouseStore } from '@/lib/store-guards';
 
 export const dynamic = 'force-dynamic';
@@ -81,6 +82,16 @@ export async function PATCH(
         notifiedBy: { select: { id: true, name: true } },
         cancelledBy: { select: { id: true, name: true } },
       },
+    });
+
+    logDbMutation({
+      action: `SHORTBOOK_${targetStatus}`,
+      actor: auth.user.email,
+      role: auth.user.role,
+      store: auth.user.storeCode ?? existing.storeId,
+      table: 'shortbook_entries',
+      recordId: updated.id,
+      details: { item: updated.requestedItemName, status: updated.status },
     });
 
     return NextResponse.json({ entry: updated });

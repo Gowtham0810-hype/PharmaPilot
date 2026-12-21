@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { prisma } from '@/lib/prisma';
 import { requireRoles, requireSession } from '@/lib/auth';
+import { logDbMutation } from '@/lib/audit-log';
 
 export const dynamic = 'force-dynamic';
 
@@ -111,6 +112,20 @@ export async function POST(
     if (!result) {
       return NextResponse.json({ error: 'Purchase delivery (GRN) not found' }, { status: 404 });
     }
+
+    logDbMutation({
+      action: 'GRN_RECALLED',
+      actor: auth.user.email,
+      role: auth.user.role,
+      store: 'ALL',
+      table: 'batches',
+      recordId: purchaseId,
+      details: {
+        grnNo: result.grnNumber,
+        batchesRecalled: result.recalledBatchCount,
+        affectedSales: result.affectedSales.length,
+      },
+    });
 
     return NextResponse.json(result);
   } catch (err) {

@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { prisma } from '@/lib/prisma';
 import { requireRoles, requireSession, resolveStoreScope } from '@/lib/auth';
 import { parsePagination } from '@/lib/validation';
+import { logDbMutation } from '@/lib/audit-log';
 
 export const dynamic = 'force-dynamic';
 
@@ -180,6 +181,20 @@ export async function POST(req: NextRequest) {
         fromStore: true,
         toStore: true,
         items: { include: { product: true } },
+      },
+    });
+
+    logDbMutation({
+      action: 'TRANSFER_REQUESTED',
+      actor: auth.user.email,
+      role: auth.user.role,
+      store: `${transfer.fromStore.code}->${transfer.toStore.code}`,
+      table: 'stock_transfers',
+      recordId: transfer.id,
+      details: {
+        trfNo: transfer.transferNumber,
+        lines: transfer.items.length,
+        status: transfer.status,
       },
     });
 

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { prisma } from '@/lib/prisma';
 import { requireRoles, requireSession } from '@/lib/auth';
+import { logDbMutation } from '@/lib/audit-log';
 
 export const dynamic = 'force-dynamic';
 
@@ -100,6 +101,15 @@ export async function PATCH(
           notes: existing.notes ? `${existing.notes} | ${noteText}` : noteText,
         },
       });
+      logDbMutation({
+        action: 'PO_CANCELLED',
+        actor: auth.user.email,
+        role: auth.user.role,
+        store: auth.user.storeCode ?? updated.storeId,
+        table: 'purchase_orders',
+        recordId: updated.id,
+        details: { poNo: updated.poNumber, status: updated.status },
+      });
       return NextResponse.json({ purchaseOrder: updated });
     }
 
@@ -120,6 +130,15 @@ export async function PATCH(
         status: 'SHORT_CLOSED',
         notes: existing.notes ? `${existing.notes} | ${closeNote}` : closeNote,
       },
+    });
+    logDbMutation({
+      action: 'PO_SHORT_CLOSED',
+      actor: auth.user.email,
+      role: auth.user.role,
+      store: auth.user.storeCode ?? updated.storeId,
+      table: 'purchase_orders',
+      recordId: updated.id,
+      details: { poNo: updated.poNumber, status: updated.status },
     });
     return NextResponse.json({ purchaseOrder: updated });
   } catch (err) {

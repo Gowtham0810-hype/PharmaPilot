@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { prisma } from '@/lib/prisma';
 import { requireRoles, requireSession } from '@/lib/auth';
+import { logDbMutation } from '@/lib/audit-log';
 
 export const dynamic = 'force-dynamic';
 
@@ -87,6 +88,21 @@ export async function POST(
     if (!result) {
       return NextResponse.json({ error: 'Batch not found' }, { status: 404 });
     }
+
+    logDbMutation({
+      action: 'BATCH_RECALLED',
+      actor: auth.user.email,
+      role: auth.user.role,
+      store: 'ALL',
+      table: 'batches',
+      recordId: result.id,
+      details: {
+        batchNo: result.batchNumber,
+        storesAffected: result.storeInventory.length,
+        inTransitAffected: result.transferItems.length,
+        salesAffected: result.saleItems.length,
+      },
+    });
 
     return NextResponse.json({
       recalledBatch: result,

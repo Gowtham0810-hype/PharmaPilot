@@ -11,6 +11,7 @@ import {
 } from '@/lib/pharmacy-math';
 import { formatZodError, parseIstDateRange, parsePagination } from '@/lib/validation';
 import { rejectWarehouseStore } from '@/lib/store-guards';
+import { logDbMutation } from '@/lib/audit-log';
 
 export const dynamic = 'force-dynamic';
 
@@ -435,6 +436,21 @@ export async function POST(req: NextRequest) {
           payments: true,
         },
       });
+    });
+
+    logDbMutation({
+      action: 'SALE_BILLED',
+      actor: auth.user.email,
+      role: auth.user.role,
+      store: sale?.store.code ?? scope.storeId,
+      table: 'sales',
+      recordId: sale?.id,
+      details: {
+        billNo: sale?.billNumber,
+        net: sale ? Number(sale.netPayable).toFixed(2) : undefined,
+        items: sale?.items.length,
+        ledger: 'SALE_OUT',
+      },
     });
 
     return NextResponse.json({ sale }, { status: 201 });

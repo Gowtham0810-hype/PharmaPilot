@@ -5,6 +5,7 @@ import { prisma } from '@/lib/prisma';
 import { requireRoles, requireSession, resolveStoreScope } from '@/lib/auth';
 import { calculatePurchaseLine, round2, validateIncomingBatch } from '@/lib/pharmacy-math';
 import { formatZodError, parseIstDateRange, parsePagination } from '@/lib/validation';
+import { logDbMutation } from '@/lib/audit-log';
 
 export const dynamic = 'force-dynamic';
 
@@ -380,6 +381,23 @@ export async function POST(req: NextRequest) {
           purchaseOrder: true,
         },
       });
+    });
+
+    logDbMutation({
+      action: 'GRN_CREATED',
+      actor: auth.user.email,
+      role: auth.user.role,
+      store: store.code,
+      table: 'purchases',
+      recordId: purchase?.id,
+      details: {
+        grnNo: purchase?.grnNumber,
+        billNo: purchase?.supplierBillNo,
+        poNo: purchase?.purchaseOrder?.poNumber ?? 'DIRECT',
+        net: purchase ? Number(purchase.netPayable).toFixed(2) : undefined,
+        lines: purchase?.items.length,
+        ledger: 'GRN_IN',
+      },
     });
 
     return NextResponse.json({ purchase }, { status: 201 });

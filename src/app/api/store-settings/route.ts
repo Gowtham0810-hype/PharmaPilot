@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { prisma } from '@/lib/prisma';
 import { requireRoles, requireSession, resolveStoreScope } from '@/lib/auth';
 import { formatZodError } from '@/lib/validation';
+import { logDbMutation } from '@/lib/audit-log';
 
 export const dynamic = 'force-dynamic';
 
@@ -90,6 +91,20 @@ export async function PATCH(req: NextRequest) {
       include: {
         store: { select: { id: true, code: true, name: true } },
         product: { select: { id: true, sku: true, name: true } },
+      },
+    });
+
+    logDbMutation({
+      action: 'MIN_MAX_UPDATED',
+      actor: auth.user.email,
+      role: auth.user.role,
+      store: setting.store.code,
+      table: 'store_product_settings',
+      recordId: setting.id,
+      details: {
+        sku: setting.product.sku,
+        minQty: setting.minQtyUnits,
+        maxQty: setting.maxQtyUnits,
       },
     });
 

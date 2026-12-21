@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { prisma } from '@/lib/prisma';
 import { requireSession, resolveStoreScope } from '@/lib/auth';
 import { rejectWarehouseStore } from '@/lib/store-guards';
+import { logDbMutation } from '@/lib/audit-log';
 
 export const dynamic = 'force-dynamic';
 
@@ -74,6 +75,16 @@ export async function POST(req: NextRequest) {
         name: parsed.data.name,
         mobile: parsed.data.mobile,
       },
+    });
+
+    logDbMutation({
+      action: 'CUSTOMER_UPSERTED',
+      actor: auth.user.email,
+      role: auth.user.role,
+      store: auth.user.storeCode ?? scope.storeId,
+      table: 'customers',
+      recordId: customer.id,
+      details: { name: customer.name },
     });
 
     return NextResponse.json({ customer }, { status: 201 });

@@ -4,6 +4,7 @@ import { prisma } from '@/lib/prisma';
 import { requireRoles, requireSession, resolveStoreScope } from '@/lib/auth';
 import { round2 } from '@/lib/pharmacy-math';
 import { formatZodError } from '@/lib/validation';
+import { logDbMutation } from '@/lib/audit-log';
 
 export const dynamic = 'force-dynamic';
 
@@ -127,6 +128,22 @@ export async function POST(req: NextRequest) {
     if (result.kind === 'NOT_FOUND') {
       return NextResponse.json({ error: 'Purchase bill not found' }, { status: 404 });
     }
+
+    logDbMutation({
+      action: 'SUPPLIER_PAYMENT_RECORDED',
+      actor: auth.user.email,
+      role: auth.user.role,
+      store: auth.user.storeCode ?? result.payment.storeId,
+      table: 'supplier_payments',
+      recordId: result.payment.id,
+      details: {
+        grnNo: result.purchase.grnNumber,
+        mode: result.payment.paymentMode,
+        amount: Number(result.payment.amount).toFixed(2),
+        ref: result.payment.referenceNo,
+        status: result.purchase.paymentStatus,
+      },
+    });
 
     return NextResponse.json(result, { status: 201 });
   } catch (err) {

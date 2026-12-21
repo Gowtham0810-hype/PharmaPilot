@@ -4,6 +4,7 @@ import { prisma } from '@/lib/prisma';
 import { requireSession, resolveStoreScope } from '@/lib/auth';
 import { formatZodError, parsePagination } from '@/lib/validation';
 import { rejectWarehouseStore } from '@/lib/store-guards';
+import { logDbMutation } from '@/lib/audit-log';
 
 export const dynamic = 'force-dynamic';
 
@@ -137,6 +138,20 @@ export async function POST(req: NextRequest) {
       include: {
         store: { select: { id: true, code: true, name: true } },
         product: { select: { id: true, sku: true, name: true } },
+      },
+    });
+
+    logDbMutation({
+      action: 'SHORTBOOK_CREATED',
+      actor: auth.user.email,
+      role: auth.user.role,
+      store: entry.store.code,
+      table: 'shortbook_entries',
+      recordId: entry.id,
+      details: {
+        item: entry.requestedItemName,
+        qty: entry.qtyRequested,
+        status: entry.status,
       },
     });
 

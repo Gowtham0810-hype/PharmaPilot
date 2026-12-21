@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { prisma } from '@/lib/prisma';
 import { requireRoles, requireSession } from '@/lib/auth';
+import { logDbMutation } from '@/lib/audit-log';
 
 export const dynamic = 'force-dynamic';
 
@@ -102,6 +103,20 @@ export async function POST(
     if (result.kind === 'NOT_FOUND') {
       return NextResponse.json({ error: 'Inventory batch record not found' }, { status: 404 });
     }
+
+    logDbMutation({
+      action: 'STOCK_ADJUSTED',
+      actor: auth.user.email,
+      role: auth.user.role,
+      store: auth.user.storeCode ?? result.inventory.storeId,
+      table: 'store_batch_inventory',
+      recordId: result.inventory.id,
+      details: {
+        qtyDelta: parsed.data.qtyDelta,
+        newBalance: result.inventory.qtyAvailable,
+        ledger: 'AUDIT_ADJUSTMENT',
+      },
+    });
 
     return NextResponse.json(result);
   } catch (err) {

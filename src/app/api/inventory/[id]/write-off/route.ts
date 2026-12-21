@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { prisma } from '@/lib/prisma';
 import { requireRoles, requireSession } from '@/lib/auth';
 import { isBatchExpired } from '@/lib/pharmacy-math';
+import { logDbMutation } from '@/lib/audit-log';
 
 export const dynamic = 'force-dynamic';
 
@@ -112,6 +113,16 @@ export async function POST(
     if (result.kind === 'NOT_FOUND') {
       return NextResponse.json({ error: 'Inventory batch record not found' }, { status: 404 });
     }
+
+    logDbMutation({
+      action: 'EXPIRY_WRITEOFF',
+      actor: auth.user.email,
+      role: auth.user.role,
+      store: auth.user.storeCode ?? result.inventory.storeId,
+      table: 'store_batch_inventory',
+      recordId: result.inventory.id,
+      details: { writtenOff: result.writtenOffUnits, ledger: 'EXPIRY_WRITEOFF' },
+    });
 
     return NextResponse.json(result);
   } catch (err) {

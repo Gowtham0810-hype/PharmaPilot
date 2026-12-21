@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { prisma } from '@/lib/prisma';
 import { requireRoles, requireSession, resolveStoreScope } from '@/lib/auth';
 import { formatZodError } from '@/lib/validation';
+import { logDbMutation } from '@/lib/audit-log';
 
 export const dynamic = 'force-dynamic';
 
@@ -93,6 +94,16 @@ export async function POST(req: NextRequest) {
         address: data.address,
         paymentTermsDays: data.paymentTermsDays,
       },
+    });
+
+    logDbMutation({
+      action: 'SUPPLIER_CREATED',
+      actor: auth.user.email,
+      role: auth.user.role,
+      store: 'GLOBAL',
+      table: 'suppliers',
+      recordId: supplier.id,
+      details: { name: supplier.name, gstin: supplier.gstin },
     });
 
     return NextResponse.json({ supplier }, { status: 201 });
