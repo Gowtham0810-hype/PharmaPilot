@@ -4,6 +4,7 @@ import { prisma } from '@/lib/prisma';
 import { requireRoles, requireSession, resolveStoreScope } from '@/lib/auth';
 import { formatZodError } from '@/lib/validation';
 import { logDbMutation } from '@/lib/audit-log';
+import { mapPrismaError } from '@/lib/db-errors';
 
 export const dynamic = 'force-dynamic';
 
@@ -74,6 +75,17 @@ export async function PATCH(req: NextRequest) {
     const scope = resolveStoreScope(auth.user, parsed.data.storeId, { requireSingleStore: true });
     if (scope.error) return scope.error;
 
+    const [store, product] = await Promise.all([
+      prisma.store.findUnique({ where: { id: scope.storeId! }, select: { id: true } }),
+      prisma.product.findUnique({ where: { id: productId }, select: { id: true } }),
+    ]);
+    if (!store) {
+      return NextResponse.json({ error: 'Store not found' }, { status: 404 });
+    }
+    if (!product) {
+      return NextResponse.json({ error: `Product ${productId} not found` }, { status: 404 });
+    }
+
     const setting = await prisma.storeProductSetting.upsert({
       where: {
         storeId_productId: {
@@ -110,6 +122,8 @@ export async function PATCH(req: NextRequest) {
 
     return NextResponse.json({ setting });
   } catch (err) {
+    const mapped = mapPrismaError(err, 'Min/Max update failed');
+    if (mapped) return mapped;
     console.error('Update store settings error:', err);
     return NextResponse.json({ error: 'Failed to update min/max settings' }, { status: 500 });
   }

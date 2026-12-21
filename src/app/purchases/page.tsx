@@ -4,7 +4,7 @@ import React, { useEffect, useState, useCallback, useMemo, Suspense } from 'reac
 import { useSearchParams } from 'next/navigation';
 import Papa from 'papaparse';
 import { useAppContext } from '@/components/AppShell';
-import { calculatePurchaseLine, formatIstDateTime } from '@/lib/pharmacy-math';
+import { calculatePurchaseLine, formatIstDateTime, isBatchExpired } from '@/lib/pharmacy-math';
 import {
   Plus,
   Trash2,
@@ -109,6 +109,30 @@ interface GrnDraftRow {
   gstPercent: number;
 }
 
+interface UnmatchedCsvRow {
+  id: string;
+  rowNumber: number;
+  rawSku: string;
+  batchNumber: string;
+  expiryDate: string;
+  qtyPacks: number;
+  freePacks: number;
+  ptrPerPack: number | null;
+  mrpPerPack: number | null;
+  discountPercent: number;
+  schemeAmount: number;
+  gstPercent: number | null;
+}
+
+function getExpiryStatus(expiryDate: string): 'MISSING' | 'INVALID' | 'EXPIRED' | 'OK' {
+  const clean = expiryDate.trim();
+  if (!clean) return 'MISSING';
+  const d = new Date(clean);
+  if (Number.isNaN(d.getTime())) return 'INVALID';
+  if (isBatchExpired(d)) return 'EXPIRED';
+  return 'OK';
+}
+
 function PurchasesContent() {
   const searchParams = useSearchParams();
   const { activeStoreId, stores, user, notify } = useAppContext();
@@ -153,6 +177,7 @@ function PurchasesContent() {
     new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10)
   );
   const [grnItems, setGrnItems] = useState<GrnDraftRow[]>([]);
+  const [unmatchedCsvRows, setUnmatchedCsvRows] = useState<UnmatchedCsvRow[]>([]);
   const [grnIdemKey, setGrnIdemKey] = useState(() =>
     typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
       ? crypto.randomUUID()
@@ -239,6 +264,7 @@ function PurchasesContent() {
       setLinkedPo(po);
       setGrnStoreId(po.storeId);
       setGrnSupplierId(po.supplierId);
+      setUnmatchedCsvRows([]);
       setShowAddForm(true);
       setShowLinkPoModal(false);
       const defaultExpiry = new Date(Date.now() + 365 * 86400000).toISOString().slice(0, 10);
@@ -284,6 +310,7 @@ function PurchasesContent() {
 
   const openNewDirectPurchase = () => {
     setLinkedPo(null);
+    setUnmatchedCsvRows([]);
     setShowAddForm(true);
     if (grnItems.length === 0 && products.length > 0) {
       const p = products[0];
@@ -334,53 +361,109 @@ function PurchasesContent() {
       skipEmptyLines: true,
       complete: (results) => {
         const imported: GrnDraftRow[] = [];
-        const skipped: string[] = [];
+        const unmatched: UnmatchedCsvRow[] = [];
         results.data.forEach((row, idx) => {
           const skuKey = (row.sku || row.SKU || '').trim().toUpperCase();
           const prod = skuMap.get(skuKey);
+          const expiryDate = (row.expiryDate || row.expiry || '').trim();
+          const batchNumber = (row.batchNumber || row.batch || `CSV-${idx + 1}`).trim();
+          const qtyPacks = Math.max(1, parseInt(row.qtyPacks || row.qty || '1', 10) || 1);
+          const freePacks = Math.max(0, parseInt(row.freePacks || row.free || '0', 10) || 0);
+          const rawPtr = parseFloat(row.ptrPerPack || row.ptr || '');
+          const rawMrp = parseFloat(row.mrpPerPack || row.mrp || '');
+          const rawGst = parseFloat(row.gstPercent || row.gst || '');
+          const discountPercent = parseFloat(row.discountPercent || row.discount || '0') || 0;
+          const schemeAmount = parseFloat(row.schemeAmount || '0') || 0;
+
           if (!prod) {
-            skipped.push(`Row ${idx + 1}: unknown SKU "${skuKey}"`);
+            unmatched.push({
+              id: `unmatched-${Date.now()}-${idx}`,
+              rowNumber: idx + 1,
+              rawSku: skuKey || '(BLANK)',
+              batchNumber,
+              expiryDate,
+              qtyPacks,
+              freePacks,
+              ptrPerPack: Number.isFinite(rawPtr) ? rawPtr : null,
+              mrpPerPack: Number.isFinite(rawMrp) ? rawMrp : null,
+              discountPercent,
+              schemeAmount,
+              gstPercent: Number.isFinite(rawGst) ? rawGst : null,
+            });
             return;
           }
+
           imported.push({
             poItemId: null,
             productId: prod.id,
-            batchNumber: (row.batchNumber || row.batch || `CSV-${idx + 1}`).trim(),
-            expiryDate:
-              (row.expiryDate || row.expiry || '').trim() ||
-              new Date(Date.now() + 365 * 86400000).toISOString().slice(0, 10),
-            qtyPacks: Math.max(1, parseInt(row.qtyPacks || row.qty || '1', 10) || 1),
-            freePacks: Math.max(0, parseInt(row.freePacks || row.free || '0', 10) || 0),
-            ptrPerPack: parseFloat(row.ptrPerPack || row.ptr || prod.defaultPtrPerPack) || 0,
-            mrpPerPack: parseFloat(row.mrpPerPack || row.mrp || prod.mrpPerPack) || 0,
-            discountPercent: parseFloat(row.discountPercent || row.discount || '0') || 0,
-            schemeAmount: parseFloat(row.schemeAmount || '0') || 0,
-            gstPercent: parseFloat(row.gstPercent || row.gst || prod.gstPercent) || 5,
+            batchNumber,
+            expiryDate,
+            qtyPacks,
+            freePacks,
+            ptrPerPack: Number.isFinite(rawPtr) ? rawPtr : Number(prod.defaultPtrPerPack) || 0,
+            mrpPerPack: Number.isFinite(rawMrp) ? rawMrp : Number(prod.mrpPerPack) || 0,
+            discountPercent,
+            schemeAmount,
+            gstPercent: Number.isFinite(rawGst) ? rawGst : Number(prod.gstPercent) || 5,
           });
         });
 
-        if (imported.length === 0) {
+        if (imported.length === 0 && unmatched.length === 0) {
           notify({
             type: 'error',
             title: 'CSV IMPORT FAILED',
             message:
-              skipped.length > 0
-                ? skipped.slice(0, 3).join('; ')
-                : 'Expected CSV columns: sku,batchNumber,expiryDate,qtyPacks,freePacks,ptrPerPack,mrpPerPack,discountPercent,gstPercent',
+              'Expected CSV columns: sku,batchNumber,expiryDate,qtyPacks,freePacks,ptrPerPack,mrpPerPack,discountPercent,gstPercent',
           });
           return;
         }
+
         setShowAddForm(true);
         setGrnItems(imported);
-        notify({
-          type: 'success',
-          title: `IMPORTED ${imported.length} LINE(S) FROM CSV`,
-          message: skipped.length > 0 ? `Skipped ${skipped.length} unmatched row(s)` : undefined,
-        });
+        setUnmatchedCsvRows(unmatched);
+
+        const badExpiryCount = imported.filter((r) => getExpiryStatus(r.expiryDate) !== 'OK').length;
+        if (unmatched.length > 0 || badExpiryCount > 0) {
+          notify({
+            type: 'error',
+            title: 'CSV NEEDS REVIEW BEFORE SAVING',
+            message: `${unmatched.length} unmatched SKU row(s) and ${badExpiryCount} missing/past-expiry line(s) must be fixed or removed.`,
+          });
+        } else {
+          notify({
+            type: 'success',
+            title: `IMPORTED ${imported.length} LINE(S) FROM CSV`,
+          });
+        }
       },
     });
     e.target.value = '';
   };
+
+  const resolveUnmatchedCsvRow = (rowId: string, productId: string) => {
+    const prod = productMap.get(productId);
+    const row = unmatchedCsvRows.find((u) => u.id === rowId);
+    if (!prod || !row) return;
+    setGrnItems((prev) => [
+      ...prev,
+      {
+        poItemId: null,
+        productId: prod.id,
+        batchNumber: row.batchNumber,
+        expiryDate: row.expiryDate,
+        qtyPacks: row.qtyPacks,
+        freePacks: row.freePacks,
+        ptrPerPack: row.ptrPerPack ?? (Number(prod.defaultPtrPerPack) || 0),
+        mrpPerPack: row.mrpPerPack ?? (Number(prod.mrpPerPack) || 0),
+        discountPercent: row.discountPercent,
+        schemeAmount: row.schemeAmount,
+        gstPercent: row.gstPercent ?? (Number(prod.gstPercent) || 5),
+      },
+    ]);
+    setUnmatchedCsvRows((prev) => prev.filter((u) => u.id !== rowId));
+  };
+
+  const invalidExpiryCount = grnItems.filter((r) => getExpiryStatus(r.expiryDate) !== 'OK').length;
 
   const nearExpiryCutoff = new Date(Date.now() + 90 * 86400000);
   const grnSummary = grnItems.reduce(
@@ -438,6 +521,22 @@ function PurchasesContent() {
       });
       return;
     }
+    if (unmatchedCsvRows.length > 0) {
+      notify({
+        type: 'error',
+        title: 'UNMATCHED CSV SKUS REMAIN',
+        message: `Assign or remove ${unmatchedCsvRows.length} unmatched CSV row(s) before saving this GRN.`,
+      });
+      return;
+    }
+    if (invalidExpiryCount > 0) {
+      notify({
+        type: 'error',
+        title: 'MISSING OR PAST EXPIRY DATE',
+        message: `Fix ${invalidExpiryCount} batch line(s) with missing or expired dates before saving.`,
+      });
+      return;
+    }
     if (grnItems.length === 0) {
       notify({
         type: 'error',
@@ -486,6 +585,7 @@ function PurchasesContent() {
         message: `Store stock increased & ₹${Number(json.purchase.netPayable).toFixed(2)} posted to supplier payables.`,
       });
       setGrnItems([]);
+      setUnmatchedCsvRows([]);
       setLinkedPo(null);
       setSupplierBillNo('');
       setGrnIdemKey(
@@ -780,16 +880,36 @@ function PurchasesContent() {
                         />
                       </td>
                       <td className="p-1.5">
-                        <input
-                          type="date"
-                          value={row.expiryDate}
-                          onChange={(e) => {
-                            const copy = [...grnItems];
-                            copy[idx].expiryDate = e.target.value;
-                            setGrnItems(copy);
-                          }}
-                          className="px-1.5 py-1 border border-black/15 bg-[#f7fafd] font-mono outline-none focus:border-[#1d80f2]"
-                        />
+                        {(() => {
+                          const expStatus = getExpiryStatus(row.expiryDate);
+                          return (
+                            <div className="space-y-0.5">
+                              <input
+                                type="date"
+                                value={row.expiryDate}
+                                onChange={(e) => {
+                                  const copy = [...grnItems];
+                                  copy[idx].expiryDate = e.target.value;
+                                  setGrnItems(copy);
+                                }}
+                                className={`px-1.5 py-1 border font-mono outline-none ${
+                                  expStatus === 'OK'
+                                    ? 'border-black/15 bg-[#f7fafd] focus:border-[#1d80f2]'
+                                    : 'border-red-500 bg-red-50 text-red-900'
+                                }`}
+                              />
+                              {expStatus !== 'OK' && (
+                                <div className="font-mono text-[9px] text-red-700 font-bold uppercase">
+                                  {expStatus === 'MISSING'
+                                    ? 'EXPIRY REQUIRED'
+                                    : expStatus === 'EXPIRED'
+                                    ? 'PAST EXPIRY'
+                                    : 'INVALID DATE'}
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })()}
                       </td>
                       <td className="p-1.5">
                         <input
@@ -926,6 +1046,57 @@ function PurchasesContent() {
             </div>
           </div>
 
+          {unmatchedCsvRows.length > 0 && (
+            <div className="border border-red-300 bg-red-50/70 p-4 space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="label-xs text-red-800 flex items-center gap-1.5 font-bold">
+                  <AlertTriangle className="w-4 h-4" /> UNMATCHED CSV ROWS ({unmatchedCsvRows.length}) — ASSIGN CATALOG SKU OR REMOVE TO SAVE
+                </div>
+              </div>
+              <div className="space-y-2">
+                {unmatchedCsvRows.map((u) => (
+                  <div
+                    key={u.id}
+                    className="bg-white border border-red-200 p-2.5 flex flex-col lg:flex-row lg:items-center justify-between gap-2"
+                  >
+                    <div className="font-mono text-[11px] space-y-0.5">
+                      <div>
+                        <span className="font-bold text-red-700">ROW {u.rowNumber}</span> • UNKNOWN SKU:{' '}
+                        <span className="px-1.5 py-0.5 bg-red-50 border border-red-200 font-bold text-[#141414]">
+                          {u.rawSku}
+                        </span>
+                      </div>
+                      <div className="text-[#6b7280]">
+                        BATCH: {u.batchNumber} • EXPIRY: {u.expiryDate || 'MISSING'} • PACKS: {u.qtyPacks}
+                        {u.freePacks > 0 ? `+${u.freePacks} FREE` : ''}
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-2 min-w-[280px]">
+                      <div className="flex-1">
+                        <ProductCombobox
+                          compact
+                          products={products}
+                          value=""
+                          onChange={(pid) => resolveUnmatchedCsvRow(u.id, pid)}
+                          placeholder="ASSIGN GLOBAL PRODUCT..."
+                        />
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setUnmatchedCsvRows((prev) => prev.filter((item) => item.id !== u.id))
+                        }
+                        className="px-2.5 py-1.5 border border-red-200 bg-red-50 hover:bg-red-100 text-red-700 label-xs text-[10px]"
+                      >
+                        REMOVE
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
           <div className="flex flex-wrap items-center justify-between gap-4 bg-[#f7fafd] border border-black/[0.08] p-4 text-xs">
             <div className="flex flex-wrap gap-5 items-center font-mono">
               <span>
@@ -943,6 +1114,16 @@ function PurchasesContent() {
                   {grnSummary.count > 0 ? (grnSummary.marginSum / grnSummary.count).toFixed(1) : '0.0'}%
                 </b>
               </span>
+              {unmatchedCsvRows.length > 0 && (
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 bg-red-100 border border-red-300 text-red-800 font-semibold">
+                  <AlertTriangle className="w-3 h-3" /> {unmatchedCsvRows.length} UNMATCHED SKU
+                </span>
+              )}
+              {invalidExpiryCount > 0 && (
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 bg-red-100 border border-red-300 text-red-800 font-semibold">
+                  <AlertTriangle className="w-3 h-3" /> {invalidExpiryCount} BAD EXPIRY
+                </span>
+              )}
               {grnSummary.nearExpiryCount > 0 && (
                 <span className="inline-flex items-center gap-1 px-2 py-0.5 bg-amber-100 border border-amber-300 text-amber-800 font-semibold">
                   <AlertTriangle className="w-3 h-3" /> {grnSummary.nearExpiryCount} NEAR-EXPIRY
@@ -958,6 +1139,7 @@ function PurchasesContent() {
                 onClick={() => {
                   setShowAddForm(false);
                   setLinkedPo(null);
+                  setUnmatchedCsvRows([]);
                 }}
                 className="px-3.5 py-2 border border-black/15 bg-white hover:bg-black/5 label-xs"
               >
@@ -965,7 +1147,7 @@ function PurchasesContent() {
               </button>
               <button
                 type="submit"
-                disabled={submitting}
+                disabled={submitting || unmatchedCsvRows.length > 0 || invalidExpiryCount > 0}
                 className="px-5 py-2 bg-[#1d80f2] hover:bg-[#166ad0] disabled:opacity-50 text-white label-xs"
               >
                 {submitting ? 'SAVING...' : 'SAVE GRN & UPDATE STOCK'}

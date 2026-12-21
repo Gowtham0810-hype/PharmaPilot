@@ -4,6 +4,7 @@ import { prisma } from '@/lib/prisma';
 import { requireRoles, requireSession, resolveStoreScope } from '@/lib/auth';
 import { parsePagination } from '@/lib/validation';
 import { logDbMutation } from '@/lib/audit-log';
+import { mapPrismaError } from '@/lib/db-errors';
 
 export const dynamic = 'force-dynamic';
 
@@ -157,6 +158,17 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'Invalid source or destination store' }, { status: 404 });
     }
 
+    const requestedProductIds = Array.from(new Set(data.items.map((i) => i.productId)));
+    const foundProducts = await prisma.product.findMany({
+      where: { id: { in: requestedProductIds } },
+      select: { id: true },
+    });
+    const foundSet = new Set(foundProducts.map((p) => p.id));
+    const missingPid = requestedProductIds.find((pid) => !foundSet.has(pid));
+    if (missingPid) {
+      return NextResponse.json({ error: `Product ${missingPid} not found` }, { status: 400 });
+    }
+
     const count = await prisma.stockTransfer.count();
     const transferNumber = `TRF-${String(count + 1).padStart(4, '0')}-${Date.now()
       .toString()
@@ -200,6 +212,8 @@ export async function POST(req: NextRequest) {
 
     return NextResponse.json({ transfer }, { status: 201 });
   } catch (err) {
+    const mapped = mapPrismaError(err, 'Transfer request failed');
+    if (mapped) return mapped;
     console.error('Create transfer error:', err);
     return NextResponse.json({ error: 'Failed to create transfer request' }, { status: 500 });
   }

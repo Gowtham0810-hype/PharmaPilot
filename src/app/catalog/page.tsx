@@ -272,6 +272,13 @@ export default function CatalogPage() {
       skipEmptyLines: true,
       complete: (results) => {
         const existingSkus = new Set(products.map((p) => p.sku.toUpperCase()));
+        const existingBarcodeToSku = new Map<string, string>();
+        for (const p of products) {
+          const b = p.barcode?.trim().toLowerCase();
+          if (b) existingBarcodeToSku.set(b, p.sku.toUpperCase());
+        }
+        const seenBarcodesInCsv = new Map<string, string>();
+
         const rows: CsvPreviewRow[] = (results.data || []).map((r) => {
           const sku = (r.sku || r.SKU || '').trim().toUpperCase();
           const name = (r.name || r.NAME || '').trim();
@@ -300,6 +307,18 @@ export default function CatalogPage() {
           if (!Number.isFinite(defaultPtrPerPack) || defaultPtrPerPack < 0) errs.push('Invalid PTR');
           if (!Number.isFinite(gstPercent) || gstPercent < 0 || gstPercent > 28) {
             errs.push('GST 0-28%');
+          }
+          if (barcode) {
+            const bLower = barcode.toLowerCase();
+            const dbOwner = existingBarcodeToSku.get(bLower);
+            const csvOwner = seenBarcodesInCsv.get(bLower);
+            if (dbOwner && dbOwner !== sku) {
+              errs.push(`Duplicate barcode (${dbOwner})`);
+            } else if (csvOwner && csvOwner !== sku) {
+              errs.push(`Duplicate barcode in CSV (${csvOwner})`);
+            } else {
+              seenBarcodesInCsv.set(bLower, sku);
+            }
           }
 
           return {
@@ -369,10 +388,17 @@ export default function CatalogPage() {
         });
         return;
       }
+      const rejectedCount = Array.isArray(json.rejectedRows) ? json.rejectedRows.length : 0;
       notify({
-        type: 'success',
-        title: 'CATALOG CSV IMPORTED',
-        message: `Created ${json.createdCount} and updated ${json.updatedCount} global product(s).`,
+        type: rejectedCount > 0 ? 'error' : 'success',
+        title: rejectedCount > 0 ? 'CATALOG CSV IMPORTED WITH REJECTIONS' : 'CATALOG CSV IMPORTED',
+        message:
+          rejectedCount > 0
+            ? `Created ${json.createdCount}, updated ${json.updatedCount}; rejected ${rejectedCount}: ${json.rejectedRows
+                .slice(0, 2)
+                .map((r: { sku: string; reason: string }) => `${r.sku} (${r.reason})`)
+                .join('; ')}`
+            : `Created ${json.createdCount} and updated ${json.updatedCount} global product(s).`,
       });
       setCsvPreviewModal(null);
       loadData();

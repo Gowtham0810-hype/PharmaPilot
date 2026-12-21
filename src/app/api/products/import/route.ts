@@ -4,6 +4,7 @@ import { prisma } from '@/lib/prisma';
 import { requireRoles, requireSession } from '@/lib/auth';
 import { formatZodError } from '@/lib/validation';
 import { logDbMutation } from '@/lib/audit-log';
+import { mapPrismaError, normalizeBarcode, productHasHistory } from '@/lib/db-errors';
 
 export const dynamic = 'force-dynamic';
 
@@ -54,10 +55,63 @@ export async function POST(req: NextRequest) {
       const retailStores = await tx.store.findMany({ where: { type: 'RETAIL', isActive: true } });
       let createdCount = 0;
       let updatedCount = 0;
+      const rejectedRows: Array<{ row: number; sku: string; reason: string }> = [];
+      const seenBarcodesInCsv = new Map<string, string>();
 
-      for (const row of parsed.data.products) {
+      for (let i = 0; i < parsed.data.products.length; i++) {
+        const row = parsed.data.products[i];
+        const rowNumber = i + 1;
         const skuUpper = row.sku.toUpperCase();
+        const cleanBarcode = normalizeBarcode(row.barcode);
+
         const existing = await tx.product.findUnique({ where: { sku: skuUpper } });
+
+        // Rule 1: Lock unitsPerPack, packLabel, and baseUnitName once product has history
+        if (existing) {
+          const packChanged =
+            row.unitsPerPack !== existing.unitsPerPack ||
+            row.packLabel !== existing.packLabel ||
+            row.baseUnitName !== existing.baseUnitName;
+
+          if (packChanged && (await productHasHistory(tx, existing.id))) {
+            rejectedRows.push({
+              row: rowNumber,
+              sku: skuUpper,
+              reason: `Cannot change unitsPerPack (${existing.unitsPerPack} -> ${row.unitsPerPack}), packLabel, or baseUnitName on ${skuUpper}: product already has batches, POs, GRNs, sales, transfers, ledger rows, or inventory`,
+            });
+            continue;
+          }
+        }
+
+        // Rule 5: Reject duplicate non-empty barcode (both across CSV rows and in DB)
+        if (cleanBarcode) {
+          const barcodeLower = cleanBarcode.toLowerCase();
+          const priorCsvSku = seenBarcodesInCsv.get(barcodeLower);
+          if (priorCsvSku && priorCsvSku !== skuUpper) {
+            rejectedRows.push({
+              row: rowNumber,
+              sku: skuUpper,
+              reason: `Duplicate barcode "${cleanBarcode}" already used by SKU ${priorCsvSku} in this CSV`,
+            });
+            continue;
+          }
+
+          const dupInDb = await tx.product.findFirst({
+            where: {
+              barcode: { equals: cleanBarcode, mode: 'insensitive' },
+              ...(existing ? { NOT: { id: existing.id } } : {}),
+            },
+            select: { sku: true, name: true },
+          });
+          if (dupInDb) {
+            rejectedRows.push({
+              row: rowNumber,
+              sku: skuUpper,
+              reason: `Duplicate barcode "${cleanBarcode}" is already assigned to SKU ${dupInDb.sku} (${dupInDb.name})`,
+            });
+            continue;
+          }
+        }
 
         const prod = await tx.product.upsert({
           where: { sku: skuUpper },
@@ -76,7 +130,7 @@ export async function POST(req: NextRequest) {
             mrpPerPack: row.mrpPerPack,
             defaultPtrPerPack: row.defaultPtrPerPack,
             gstPercent: row.gstPercent,
-            barcode: row.barcode || null,
+            barcode: cleanBarcode,
           },
           create: {
             sku: skuUpper,
@@ -94,9 +148,13 @@ export async function POST(req: NextRequest) {
             mrpPerPack: row.mrpPerPack,
             defaultPtrPerPack: row.defaultPtrPerPack,
             gstPercent: row.gstPercent,
-            barcode: row.barcode || null,
+            barcode: cleanBarcode,
           },
         });
+
+        if (cleanBarcode) {
+          seenBarcodesInCsv.set(cleanBarcode.toLowerCase(), skuUpper);
+        }
 
         if (existing) updatedCount += 1;
         else createdCount += 1;
@@ -114,8 +172,18 @@ export async function POST(req: NextRequest) {
         }
       }
 
-      return { createdCount, updatedCount };
+      return { createdCount, updatedCount, rejectedCount: rejectedRows.length, rejectedRows };
     });
+
+    if (result.createdCount + result.updatedCount === 0 && result.rejectedRows.length > 0) {
+      return NextResponse.json(
+        {
+          error: result.rejectedRows[0].reason,
+          ...result,
+        },
+        { status: 409 }
+      );
+    }
 
     logDbMutation({
       action: 'PRODUCTS_IMPORTED',
@@ -123,11 +191,17 @@ export async function POST(req: NextRequest) {
       role: auth.user.role,
       store: 'GLOBAL',
       table: 'products',
-      details: { created: result.createdCount, updated: result.updatedCount },
+      details: {
+        created: result.createdCount,
+        updated: result.updatedCount,
+        rejected: result.rejectedCount,
+      },
     });
 
     return NextResponse.json(result, { status: 201 });
   } catch (err) {
+    const mapped = mapPrismaError(err, 'Catalog import failed');
+    if (mapped) return mapped;
     console.error('Bulk catalog import error:', err);
     return NextResponse.json({ error: 'Failed to import catalog CSV' }, { status: 500 });
   }

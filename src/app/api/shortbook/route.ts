@@ -5,6 +5,7 @@ import { requireSession, resolveStoreScope } from '@/lib/auth';
 import { formatZodError, parsePagination } from '@/lib/validation';
 import { rejectWarehouseStore } from '@/lib/store-guards';
 import { logDbMutation } from '@/lib/audit-log';
+import { mapPrismaError } from '@/lib/db-errors';
 
 export const dynamic = 'force-dynamic';
 
@@ -124,6 +125,19 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'Customer mobile must be at least 8 digits' }, { status: 400 });
     }
 
+    if (parsed.data.productId) {
+      const product = await prisma.product.findUnique({
+        where: { id: parsed.data.productId },
+        select: { id: true },
+      });
+      if (!product) {
+        return NextResponse.json(
+          { error: `Product ${parsed.data.productId} not found` },
+          { status: 404 }
+        );
+      }
+    }
+
     const entry = await prisma.shortbookEntry.create({
       data: {
         storeId: scope.storeId!,
@@ -157,6 +171,8 @@ export async function POST(req: NextRequest) {
 
     return NextResponse.json({ entry }, { status: 201 });
   } catch (err) {
+    const mapped = mapPrismaError(err, 'Shortbook save failed');
+    if (mapped) return mapped;
     console.error('Create shortbook error:', err);
     return NextResponse.json({ error: 'Failed to create shortbook alert' }, { status: 500 });
   }

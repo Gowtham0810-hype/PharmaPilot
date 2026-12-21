@@ -4,6 +4,7 @@ import { prisma } from '@/lib/prisma';
 import { requireRoles, requireSession } from '@/lib/auth';
 import { formatZodError } from '@/lib/validation';
 import { logDbMutation } from '@/lib/audit-log';
+import { mapPrismaError, normalizeBarcode } from '@/lib/db-errors';
 
 export const dynamic = 'force-dynamic';
 
@@ -82,6 +83,22 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: `SKU "${skuUpper}" already exists` }, { status: 409 });
     }
 
+    const cleanBarcode = normalizeBarcode(data.barcode);
+    if (cleanBarcode) {
+      const dupBarcode = await prisma.product.findFirst({
+        where: { barcode: { equals: cleanBarcode, mode: 'insensitive' } },
+        select: { id: true, sku: true, name: true },
+      });
+      if (dupBarcode) {
+        return NextResponse.json(
+          {
+            error: `Duplicate barcode "${cleanBarcode}" is already assigned to SKU ${dupBarcode.sku} (${dupBarcode.name})`,
+          },
+          { status: 409 }
+        );
+      }
+    }
+
     const product = await prisma.$transaction(async (tx) => {
       const created = await tx.product.create({
         data: {
@@ -100,7 +117,7 @@ export async function POST(req: NextRequest) {
           mrpPerPack: data.mrpPerPack,
           defaultPtrPerPack: data.defaultPtrPerPack,
           gstPercent: data.gstPercent,
-          barcode: data.barcode || null,
+          barcode: cleanBarcode,
         },
       });
 
@@ -132,6 +149,8 @@ export async function POST(req: NextRequest) {
 
     return NextResponse.json({ product }, { status: 201 });
   } catch (err) {
+    const mapped = mapPrismaError(err, 'Product creation failed');
+    if (mapped) return mapped;
     console.error('Create product error:', err);
     return NextResponse.json({ error: 'Failed to create product' }, { status: 500 });
   }
