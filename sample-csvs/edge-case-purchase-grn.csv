@@ -1,0 +1,5 @@
+sku,batchNumber,expiryDate,qtyPacks,freePacks,ptrPerPack,mrpPerPack,discountPercent,schemeAmount,gstPercent
+  med-dolo650  ,EDGE-LC-01,2028-06-30,5,1,23.50,33.00,0,0,5
+UNKNOWN-MED-999,EDGE-UNK-02,2028-08-31,4,0,40.00,60.00,0,0,5
+MED-PAN40,EDGE-NOEXP-03,,3,0,108.00,155.00,0,0,5
+MED-AUG625,EDGE-PAST-04,2024-01-01,2,0,148.00,201.70,0,0,5

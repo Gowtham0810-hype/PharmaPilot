@@ -1,0 +1,4 @@
+sku,name,brand,genericComposition,strength,dosageForm,category,scheduleType,hsnCode,packLabel,unitsPerPack,baseUnitName,mrpPerPack,defaultPtrPerPack,gstPercent,barcode
+MED-DUP-DB,Dup Barcode DB Tablet,TestLab,SampleSalt,10mg,Tablet,General,OTC,3004,10 Tablets / Strip,10,Tablet,50.00,35.00,5,8901234000011
+MED-DUP-CSV1,Dup Barcode CSV One,TestLab,SampleSaltA,20mg,Tablet,General,OTC,3004,10 Tablets / Strip,10,Tablet,60.00,40.00,5,8901234990022
+MED-DUP-CSV2,Dup Barcode CSV Two,TestLab,SampleSaltB,20mg,Tablet,General,OTC,3004,10 Tablets / Strip,10,Tablet,65.00,42.00,5,8901234990022

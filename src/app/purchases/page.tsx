@@ -1340,18 +1340,32 @@ function PurchasesContent() {
                           <IndianRupee className="w-3 h-3" /> PAY
                         </button>
                       )}
-                      {user?.role === 'CENTRAL_ADMIN' && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setRecallPurchase(p);
-                            setRecallReason('');
-                          }}
-                          className="inline-flex items-center gap-1 px-2.5 py-1.5 border border-red-200 bg-red-50 hover:bg-red-100 text-red-700 label-xs text-[10px]"
-                        >
-                          <ShieldAlert className="w-3 h-3" /> RECALL GRN
-                        </button>
-                      )}
+                      {(() => {
+                        const allRecalled =
+                          p.items.length > 0 && p.items.every((it) => it.batch.status === 'RECALLED');
+                        if (allRecalled) {
+                          return (
+                            <span className="inline-flex items-center gap-1 px-2.5 py-1.5 border border-red-300 bg-red-100 text-red-800 label-mono text-[10px] font-semibold">
+                              <ShieldAlert className="w-3 h-3" /> GRN RECALLED
+                            </span>
+                          );
+                        }
+                        if (user?.role === 'CENTRAL_ADMIN') {
+                          return (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setRecallPurchase(p);
+                                setRecallReason('');
+                              }}
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 border border-red-200 bg-red-50 hover:bg-red-100 text-red-700 label-xs text-[10px]"
+                            >
+                              <ShieldAlert className="w-3 h-3" /> RECALL GRN
+                            </button>
+                          );
+                        }
+                        return null;
+                      })()}
                     </td>
                   </tr>
                 );

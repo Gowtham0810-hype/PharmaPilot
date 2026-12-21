@@ -1,0 +1,3 @@
+sku,name,brand,genericComposition,strength,dosageForm,category,scheduleType,hsnCode,packLabel,unitsPerPack,baseUnitName,mrpPerPack,defaultPtrPerPack,gstPercent,barcode
+MED-DOLO650,Dolo 650mg Tablet,Micro Labs,Paracetamol,650mg,Tablet,Analgesic / Antipyretic,OTC,3004,10 Tablets / Strip,10,Tablet,33.00,23.50,5,8901234000011
+MED-EDGE-TEST,Ecosprin 75mg Tablet,USV,Aspirin,75mg,Tablet,Cardiac,H,3004,14 Tablets / Strip,14,Tablet,6.50,4.20,5,8901234990011

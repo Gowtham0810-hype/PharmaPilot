@@ -38,12 +38,20 @@ export async function POST(
         where: { id: purchaseId },
         include: {
           supplier: { select: { name: true } },
-          originatedBatches: { select: { id: true, batchNumber: true } },
+          originatedBatches: { select: { id: true, batchNumber: true, status: true } },
         },
       });
-      if (!purchase) return null;
+      if (!purchase) return { kind: 'NOT_FOUND' as const };
 
       const batchIds = purchase.originatedBatches.map((b) => b.id);
+      const activeBatchIds = purchase.originatedBatches
+        .filter((b) => b.status !== 'RECALLED')
+        .map((b) => b.id);
+
+      if (activeBatchIds.length === 0) {
+        return { kind: 'ALREADY_RECALLED' as const, grnNumber: purchase.grnNumber };
+      }
+
       if (batchIds.length > 0) {
         const sortedIds = [...batchIds].sort();
         for (const bid of sortedIds) {
@@ -54,7 +62,7 @@ export async function POST(
         }
 
         await tx.batch.updateMany({
-          where: { id: { in: batchIds } },
+          where: { id: { in: activeBatchIds } },
           data: {
             status: 'RECALLED',
             recallReason: `Delivery Recall (${purchase.grnNumber} / Bill ${purchase.supplierBillNo}): ${parsed.data.reason}`,
@@ -99,18 +107,25 @@ export async function POST(
       ]);
 
       return {
+        kind: 'OK' as const,
         grnNumber: purchase.grnNumber,
         supplierBillNo: purchase.supplierBillNo,
         supplierName: purchase.supplier.name,
-        recalledBatchCount: batchIds.length,
+        recalledBatchCount: activeBatchIds.length,
         quarantinedStores: holdings,
         inTransitShipments: inTransit,
         affectedSales: sales,
       };
     });
 
-    if (!result) {
+    if (result.kind === 'NOT_FOUND') {
       return NextResponse.json({ error: 'Purchase delivery (GRN) not found' }, { status: 404 });
+    }
+    if (result.kind === 'ALREADY_RECALLED') {
+      return NextResponse.json(
+        { error: `All batches in ${result.grnNumber} are already RECALLED (release per batch in Inventory -> Trace if needed)` },
+        { status: 400 }
+      );
     }
 
     logDbMutation({
